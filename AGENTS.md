@@ -11,3 +11,4 @@ Stack: React, TypeScript strict, Vite, Tailwind, shadcn/ui, Supabase, vite-plugi
 - After each task, run lint, type check and tests, and report failures.
 - I am a beginner full-stack developer: explain each step briefly.
 For UI work, also read docs/DESIGN.md.
+For roadmap work, follow docs/MASTER-TASKS.md.
