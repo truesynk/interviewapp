@@ -1,0 +1,34 @@
+{
+  "topicSlug": "percentages",
+  "difficulty": "easy",
+  "seconds": 45,
+  "stem": "If a monthly utility bill of ₹1,400 increases by 30%, what is the new total?",
+  "hash": "6975ce39db71f8852f0fe6cb95a9f72b0920daa2405af8a40666a265dead75b0",
+  "options": [
+    {
+      "id": "a",
+      "text": "₹1,640"
+    },
+    {
+      "id": "b",
+      "text": "₹2,366"
+    },
+    {
+      "id": "c",
+      "text": "₹1,820"
+    },
+    {
+      "id": "d",
+      "text": "₹2,000"
+    }
+  ],
+  "correctOptionId": "c",
+  "correctValue": "₹1,820",
+  "mistakeTags": {
+    "a": "calculation_slip",
+    "b": "wrong_formula",
+    "d": "wrong_formula"
+  },
+  "explanation": "Increase = 30% of ₹1,400 = ₹420. New total = ₹1,400 + ₹420 = ₹1,820.",
+  "seed": 8209
+}

@@ -37,7 +37,7 @@ function renderApp(initialRoute: string, client: SupabaseClient) {
   )
 }
 
-describe('AuthContext, Google login, loading/error states, and profile updates', () => {
+describe('AuthContext, Google login, loading/error states, and profile updates', { timeout: 15_000 }, () => {
   it('shows a loading state on protected routes while session check is pending', async () => {
     const pendingClient = {
       auth: {

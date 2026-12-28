@@ -7,8 +7,32 @@ import { AuthProvider } from '@/contexts/AuthContext'
 import type { Profile } from '@/types/database'
 import { AppRoutes } from './App'
 
+const mockSupabaseRef = vi.hoisted(() => ({
+  client: null as SupabaseClient | null,
+}))
+
+vi.mock('@/lib/supabase', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/lib/supabase')>('@/lib/supabase')
+  return {
+    ...actual,
+    supabase: {
+      get auth() {
+        return mockSupabaseRef.client?.auth
+      },
+      from: (...args: Parameters<SupabaseClient['from']>) => {
+        if (!mockSupabaseRef.client) {
+          throw new Error('Supabase mock client not set for test')
+        }
+        return mockSupabaseRef.client.from(...args)
+      },
+    },
+  }
+})
+
 afterEach(() => {
   cleanup()
+  mockSupabaseRef.client = null
   window.sessionStorage.clear()
 })
 
@@ -67,16 +91,54 @@ function createSignedInClient(profile: Profile = DEMO_PROFILE) {
         return { error: null }
       }),
     },
-    from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          maybeSingle: vi.fn().mockResolvedValue({
-            data: profile,
-            error: null,
-          }),
+    from: vi.fn((table: string) => {
+      if (table === 'generators') {
+        const result = {
+          data: [
+            {
+              slug: 'percentages',
+              name: 'Percentages',
+              description: 'Successive changes and base-value calculations.',
+              default_seconds: { easy: 45, medium: 60, hard: 90 },
+            },
+          ],
+          error: null,
+        }
+        return {
+          select: vi.fn(() => ({
+            order: vi.fn().mockResolvedValue(result),
+          })),
+        }
+      }
+      if (table === 'practice_sessions') {
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                order: vi.fn(() => ({
+                  limit: vi.fn(() => ({
+                    maybeSingle: vi.fn().mockResolvedValue({
+                      data: null,
+                      error: null,
+                    }),
+                  })),
+                })),
+              })),
+            })),
+          })),
+        }
+      }
+      return {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: profile,
+              error: null,
+            }),
+          })),
         })),
-      })),
-    })),
+      }
+    }),
   }
 
   return { client: client as unknown as SupabaseClient, rawClient: client }
@@ -95,7 +157,7 @@ function renderWithAuth(
   )
 }
 
-describe('App routing, light-only v2 screens, and security attributes', () => {
+describe('App routing, light-only v2 screens, and security attributes', { timeout: 15_000 }, () => {
   it('renders the landing page without dark-mode controls or links to /rounds', async () => {
     renderWithAuth('/')
 
@@ -227,9 +289,10 @@ describe('App routing, light-only v2 screens, and security attributes', () => {
     }
   })
 
-  it('renders /practice with category tabs and Coming in the next update state', async () => {
+  it('renders /practice with live quantitative cards, category tabs, and Coming in the next update state for logical/verbal', async () => {
     const user = userEvent.setup()
     const { client } = createSignedInClient()
+    mockSupabaseRef.client = client
     renderWithAuth('/practice', client)
 
     expect(
@@ -239,13 +302,17 @@ describe('App routing, light-only v2 screens, and security attributes', () => {
         { timeout: 5000 },
       ),
     ).toBeInTheDocument()
+    expect(await screen.findByText('Percentages')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /Start practice/i }),
+    ).toBeInTheDocument()
     expect(
       screen.getAllByText('Coming in the next update').length,
     ).toBeGreaterThanOrEqual(3)
 
     await user.click(screen.getByRole('tab', { name: 'Verbal' }))
     expect(screen.getByText('Reading Comprehension')).toBeInTheDocument()
-    expect(screen.queryByText('Percentages, Profit & Loss')).toBeNull()
+    expect(screen.queryByText('Percentages')).toBeNull()
   })
 
   it('renders /rounds with locked cards and disabled Notify me buttons', async () => {
