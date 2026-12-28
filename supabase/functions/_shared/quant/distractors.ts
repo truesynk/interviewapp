@@ -2,6 +2,8 @@ import {
   formatIndianInteger,
   gcdBigInt,
   rat,
+  ratAdd,
+  ratSub,
   ratToExactDecimal,
   type Rational,
 } from './rational.ts'
@@ -104,18 +106,27 @@ export function makeDigitSwapSlip(params: {
     const resultValue = offset + sign * swappedSource
     if (!isWithinScalarSlipRange(resultValue, correctValue)) continue
     if (validate && !validate(resultValue)) continue
+    const swappedStr = swappedSource.toString()
     return buildCalculationSlipCandidate(
       'digit_swap',
       format(rat(resultValue)),
-      `${rationalePrefix} (${str} → ${swappedSource.toString()}).`,
+      offset === 0n
+        ? `${rationalePrefix}: swapped digits ${a} and ${b} in ${str} → ${swappedStr}.`
+        : `${rationalePrefix}: swapped digits ${a} and ${b} in ${str} → ${swappedStr} (${offset.toString()} ${sign === 1n ? '+' : '-'} ${swappedStr} = ${resultValue.toString()}).`,
     )
   }
   return null
 }
 
+const CARRY_COLUMN_BY_SCALE = new Map<number, string>([
+  [1, 'tens'],
+  [10, 'hundreds'],
+  [100, 'thousands'],
+])
+
 /**
- * Emits a `calculation_slip` when multiplying `factor * operand * scale` produces
- * a genuine carry (>= 10) in the ones place that is dropped before scaling/adding.
+ * Emits a `calculation_slip` when single-digit multiplication `factor * operand * scale`
+ * (2 <= factor <= 9) produces a genuine carry (>= 10) that is dropped before scaling/adding.
  */
 export function makeDroppedCarrySlip(params: {
   factor: number
@@ -124,7 +135,7 @@ export function makeDroppedCarrySlip(params: {
   offset?: bigint
   correctValue: bigint
   format: (value: Rational) => string
-  rationale: string
+  rationalePrefix?: string
 }): DistractorCandidate | null {
   const {
     factor,
@@ -133,22 +144,32 @@ export function makeDroppedCarrySlip(params: {
     offset = 0n,
     correctValue,
     format,
-    rationale,
+    rationalePrefix,
   } = params
-  if (factor <= 1 || operand < 10) return null
+  const colName = CARRY_COLUMN_BY_SCALE.get(scale)
+  if (!colName || !Number.isInteger(factor) || factor < 2 || factor > 9 || operand < 10) {
+    return null
+  }
   const ones = operand % 10
   const prodOnes = factor * ones
   if (prodOnes < 10) return null
+  const carryDigit = Math.floor(prodOnes / 10)
+  const keptOnes = prodOnes % 10
   const tensUp = Math.floor(operand / 10)
-  const dropped = BigInt((factor * tensUp * 10 + (prodOnes % 10)) * scale)
-  const resultValue = offset + dropped
+  const scaledOperand = operand * scale
+  const droppedScaled = (factor * tensUp * 10 + keptOnes) * scale
+  const resultValue = offset + BigInt(droppedScaled)
   if (!isWithinScalarSlipRange(resultValue, correctValue)) return null
+  const prefix = rationalePrefix ? `${rationalePrefix}: ` : ''
+  const rationale =
+    offset === 0n
+      ? `${prefix}Dropped carry ${carryDigit} in the ${colName} column of ${factor} × ${scaledOperand} (${factor} × ${ones} = ${prodOnes} → ${keptOnes}), giving ${droppedScaled}.`
+      : `${prefix}Dropped carry ${carryDigit} in the ${colName} column of ${factor} × ${scaledOperand} (${factor} × ${ones} = ${prodOnes} → ${keptOnes}), giving ${droppedScaled} (${offset.toString()} + ${droppedScaled} = ${resultValue.toString()}).`
   return buildCalculationSlipCandidate('dropped_carry', format(rat(resultValue)), rationale)
 }
 
 /**
- * Emits a `calculation_slip` for forgetting a tens-column borrow when subtracting `minuend - subtrahend`
- * (or shifting a multiple by 0.1x inside the believable range).
+ * Emits a `calculation_slip` for forgetting a tens-column borrow when subtracting `minuend - subtrahend`.
  */
 export function makeSubtractionBorrowSlip(params: {
   minuend: bigint
@@ -168,12 +189,12 @@ export function makeSubtractionBorrowSlip(params: {
   return buildCalculationSlipCandidate(
     'wrong_last_step',
     format(rat(slipped)),
-    `Forgot to decrement the tens digit after borrowing while subtracting ${minuend.toString()} - ${subtrahend.toString()}.`,
+    `Wrong last step (missed borrow): in ${minuend.toString()} - ${subtrahend.toString()}, kept unborrowed tens (+10) giving ${slipped.toString()}.`,
   )
 }
 
 /**
- * Emits a `calculation_slip` for a 0.1x place-value shift of an added term (e.g. delta / 10),
+ * Emits a `calculation_slip` for a 0.1x place-value shift of an added/subtracted term (e.g. delta / 10),
  * keeping the resulting total strictly inside the believable [0.5, 1.8] scalar range.
  */
 export function makePlaceValueSlip(params: {
@@ -183,7 +204,7 @@ export function makePlaceValueSlip(params: {
   correctValue: bigint
   validate?: (result: bigint) => boolean
   format: (value: Rational) => string
-  rationale: string
+  termLabel: string
 }): DistractorCandidate | null {
   const {
     base,
@@ -192,34 +213,54 @@ export function makePlaceValueSlip(params: {
     correctValue,
     validate,
     format,
-    rationale,
+    termLabel,
   } = params
   if (term < 10n || term % 10n !== 0n) return null
   const shiftedTerm = term / 10n
   const resultValue = base + sign * shiftedTerm
   if (!isWithinScalarSlipRange(resultValue, correctValue)) return null
   if (validate && !validate(resultValue)) return null
+  const rationale = `Place-value shift (factor 0.1× on ${termLabel}): used ${shiftedTerm.toString()} instead of ${term.toString()} (${base.toString()} ${sign === 1n ? '+' : '-'} ${shiftedTerm.toString()} = ${resultValue.toString()}).`
   return buildCalculationSlipCandidate('place_value', format(rat(resultValue)), rationale)
 }
 
 /**
- * Emits a `calculation_slip` for an arithmetic sign/final-step slip on an otherwise
- * correct method (e.g. +p1*p2/100 instead of -p1*p2/100). Enforces scalar or pct bounds.
+ * Emits a `calculation_slip` for adding instead of subtracting the `+(mulA×mulB/100)` cross term
+ * in a two-step percentage formula (`firstTerm ± secondTerm - mulA×mulB/100`).
  */
 export function makeWrongLastStepSlip(params: {
+  firstTerm: number
+  linearOp: '+' | '-'
+  secondTerm: number
+  mulA: number
+  mulB: number
   text: string
-  rationale: string
   candidateValue: Rational
   correctValue: Rational
   isPercentageOutcome?: boolean
 }): DistractorCandidate | null {
   const {
+    firstTerm,
+    linearOp,
+    secondTerm,
+    mulA,
+    mulB,
     text,
-    rationale,
     candidateValue,
     correctValue,
     isPercentageOutcome = false,
   } = params
+  const linear =
+    linearOp === '+' ? rat(firstTerm + secondTerm) : ratSub(rat(firstTerm), rat(secondTerm))
+  const expectedCandidate = ratAdd(linear, rat(mulA * mulB, 100))
+  if (
+    expectedCandidate.num * candidateValue.den !==
+    candidateValue.num * expectedCandidate.den
+  ) {
+    throw new Error(
+      `makeWrongLastStepSlip mismatch: ${firstTerm} ${linearOp} ${secondTerm} + (${mulA}×${mulB}/100) != ${candidateValue.num}/${candidateValue.den}`,
+    )
+  }
   if (candidateValue.num === correctValue.num && candidateValue.den === correctValue.den) {
     return null
   }
@@ -233,14 +274,14 @@ export function makeWrongLastStepSlip(params: {
     if (absCand >= 100n * candidateValue.den || absDiff > 40n * diffDen) {
       return null
     }
-    return buildCalculationSlipCandidate('wrong_last_step', text, rationale)
-  }
-  if (candidateValue.den !== 1n || correctValue.den !== 1n) {
+  } else if (
+    candidateValue.den !== 1n ||
+    correctValue.den !== 1n ||
+    !isWithinScalarSlipRange(candidateValue.num, correctValue.num)
+  ) {
     return null
   }
-  if (!isWithinScalarSlipRange(candidateValue.num, correctValue.num)) {
-    return null
-  }
+  const rationale = `Wrong last step: added +(${mulA}×${mulB}/100) in ${firstTerm} ${linearOp} ${secondTerm} + (${mulA}×${mulB}/100) = ${text} instead of subtracting.`
   return buildCalculationSlipCandidate('wrong_last_step', text, rationale)
 }
 

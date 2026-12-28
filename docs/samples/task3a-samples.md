@@ -1,6 +1,6 @@
-# Task 3a-fix3 Quant Sample Questions & Full Option Audit
+# Task 3a-fix3 / 3a-fix4 Quant Sample Questions & Full Option Audit
 
-Generated deterministically from `supabase/functions/_shared/quant/registry.ts` and `sanitize.ts` using fresh per-topic seeds (`8209`–`12161`). All arithmetic uses exact integer/rational math (`rational.ts`), zero ``'calculation_slip'` string literals appear in `topics/*.ts`, and every emitted `calculation_slip` comes exclusively from shared validated helpers in `distractors.ts` (`slipKind` ∈ `{digit_swap, dropped_carry, place_value, wrong_last_step}`) passing `isBelievableCalculationSlip`.
+Generated deterministically from `supabase/functions/_shared/quant/registry.ts` and `sanitize.ts` using per-topic seeds (`8209`–`12161`). All arithmetic uses exact integer/rational math (`rational.ts`), zero `'calculation_slip'` string literals appear in `topics/*.ts`, every normalized rationale template maps to a single mistake tag across `2,000` seeds per topic, and every emitted `calculation_slip` rationale encodes exact intermediate operands verified by automated recomputation.
 
 ## 1. Task 3a-fix3 Option Audit Table (Before → After)
 
@@ -24,6 +24,8 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 | `speed-time-distance` | medium | Forgot factor `2` in harmonic mean (`s1×s2/(s1+s2)`, e.g. `10 km/h`) + removed `[15, 75]` | `calculation_slip` (forgot `×2`) | `wrong_formula` (forgot `×2`), `trap` (`(s1+s2)/2`), `misread` (`s2-s1`), shared `makeDigitSwapSlip` | Omitting factor 2 for round-trip distance uses the parallel-combination formula instead of harmonic mean (`wrong_formula`); dropped `[15, 75]` because `swap=52` exceeded `1.8×`. |
 | `speed-time-distance` | hard | `tAfterB - m` fallback / `tAfterB × 2` | `calculation_slip` | `misread` (`(dist - k×s2)/(s1+s2)` — gave Train B the head start), fallback `wrong_formula` (`2 × tAfterB`) | Swapping which train left early is a genuine prompt `misread`; `tAfterB - m` arbitrary offset removed. |
 | `hcf-and-lcm` | easy / medium / hard | Non-HCF divisor `d1`, `2×lcm` / `2×b`, `lcmAll ÷ 2` | `calculation_slip` | `wrong_formula` (`d1`, `2×lcm`, `2×b`, `lcmAll÷2`), shared `makeDigitSwapSlip` (`lcm` & `b`) | Missing a factor of 2 in prime-power LCM/HCF or stopping early in factor division is `wrong_formula`; adjacent non-zero transpositions use shared `makeDigitSwapSlip`. |
+| `profit-and-loss` | easy | `25 × 36` giving `₹4,350` (`dropped_carry`) | `calculation_slip:dropped_carry` (2-digit `factor=25`) | `calculation_slip:place_value` (`₹3,690`, factor `0.1×`) | Task `3a-fix4`: `makeDroppedCarrySlip` now enforces single-digit multipliers (`2..9`); `25 × 36` falls back cleanly to `0.1×` place-value shift (`3600 + 90 = 3690`). |
+| `discount` | hard | `-m×d/100` interaction-only option when `m - d = m×d/100` | `misread` | `wrong_formula` | Task `3a-fix4`: omitting `(m - d)` is a formula error, aligned with `percentages` hard and positive `m×d/100` variant. |
 
 ## 2. Tag Distribution Across 300 Runs per Topic (100 Seeds × 3 Difficulties)
 
@@ -31,7 +33,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 | --- | ---: | ---: | ---: | ---: | --- |
 | `percentages` | 314 | 194 | 227 | 165 | `digit_swap`, `place_value`, `dropped_carry`, `wrong_last_step` |
 | `profit-and-loss` | 392 | 102 | 244 | 162 | `digit_swap`, `place_value`, `dropped_carry` |
-| `discount` | 378 | 141 | 224 | 157 | `place_value`, `digit_swap`, `wrong_last_step` |
+| `discount` | 380 | 141 | 222 | 157 | `place_value`, `digit_swap`, `wrong_last_step` |
 | `simple-interest` | 392 | 84 | 250 | 174 | `digit_swap`, `dropped_carry` |
 | `compound-interest` | 375 | 135 | 189 | 201 | `digit_swap` |
 | `ratio-and-proportion` | 313 | 118 | 240 | 229 | `dropped_carry`, `digit_swap` |
@@ -52,7 +54,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 
 | Option | Value | Audited Tag | Rationale / Note |
 | --- | --- | --- | --- |
-| A | ₹1,640 | `calculation_slip` (`digit_swap`, believable: yes) | Transposed two non-zero digits in the 30% increase before adding to the base (420 → 240). |
+| A | ₹1,640 | `calculation_slip` (`digit_swap`, believable: yes) | Transposed two non-zero digits in the 30% increase before adding to the base: swapped digits 4 and 2 in 420 → 240 (1400 + 240 = 1640). |
 | B | ₹2,366 | `wrong_formula` | Compounded the 30% increase twice instead of applying it once. |
 | **C** | **₹1,820** | **CORRECT** | Increase = 30% of ₹1,400 = ₹420. New total = ₹1,400 + ₹420 = ₹1,820. |
 | D | ₹2,000 | `wrong_formula` | Divided by (1 - 30/100) instead of multiplying by (1 + 30/100). |
@@ -76,7 +78,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 | --- | --- | --- | --- |
 | **A** | **4% decrease** | **CORRECT** | Net change = 20 - 20 - (20 × 20)/100 = 4% decrease. |
 | B | 8% decrease | `wrong_formula` | Subtracted the p1×p2/100 cross term twice. |
-| C | 4% increase | `calculation_slip` (`wrong_last_step`, believable: yes) | Wrong last step: added +p1×p2/100 instead of subtracting -p1×p2/100. |
+| C | 4% increase | `calculation_slip` (`wrong_last_step`, believable: yes) | Wrong last step: added +(20×20/100) in 20 - 20 + (20×20/100) = 4% increase instead of subtracting. |
 | D | No change (0%) | `trap` | Added +p1 and -p2 directly while ignoring the -p1×p2/100 cross term. |
 
 **Honest distractor quality notes:**
@@ -97,7 +99,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 | A | ₹900 | `misread` | Reported the profit amount instead of the selling price. |
 | B | ₹5,625 | `wrong_formula` | Compounded the 25% profit margin twice instead of applying it once. |
 | **C** | **₹4,500** | **CORRECT** | Profit = 25% of ₹3,600 = ₹900. Selling price = ₹3,600 + ₹900 = ₹4,500. |
-| D | ₹4,350 | `calculation_slip` (`dropped_carry`, believable: yes) | Dropped a tens carry while computing 25 × 36 before adding to CP. |
+| D | ₹3,690 | `calculation_slip` (`place_value`, believable: yes) | Place-value shift (factor 0.1× on the profit): used 90 instead of 900 (3600 + 90 = 3690). |
 
 #### MEDIUM — Seed `8741` (60s · sanity 2/3)
 
@@ -123,7 +125,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 
 **Honest distractor quality notes:**
 
-- **Easy (`₹900`) & Medium (`₹700`, `₹4,200`)**: Profit-only `misread` distractors (`₹900`, `₹700`) and forward-add `₹4,200` (> SP) fail scalar price sanity (`2/3` pass each), so strong students mainly choose between the correct price and the remaining two distractors.
+- **Easy (`₹900`, `₹3,690`) & Medium (`₹700`, `₹4,200`)**: Profit-only `misread` distractors (`₹900`, `₹700`) and forward-add `₹4,200` (> SP) fail scalar price sanity (`2/3` pass each), so strong students mainly choose between the correct price and the remaining two distractors. In Easy (`25%` of `₹3,600`), `₹4,350` was replaced in `3a-fix4` by the exact `0.1×` place-value shift `₹3,690`.
 
 
 ---
@@ -136,7 +138,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 
 | Option | Value | Audited Tag | Rationale / Note |
 | --- | --- | --- | --- |
-| A | ₹3,900 | `calculation_slip` (`place_value`, believable: yes) | Place-value shift: subtracted 0.1× of the discount (₹100 instead of ₹1000) from MP. |
+| A | ₹3,900 | `calculation_slip` (`place_value`, believable: yes) | Place-value shift (factor 0.1× on the discount): used 100 instead of 1000 (4000 - 100 = 3900). |
 | B | ₹3,200 | `wrong_formula` | Divided marked price by (1 + 25/100) instead of multiplying by (1 - 25/100). |
 | **C** | **₹3,000** | **CORRECT** | Discount = 25% of ₹4,000 = ₹1,000. Selling price = ₹4,000 - ₹1,000 = ₹3,000. |
 | D | ₹1,000 | `misread` | Reported the discount amount instead of the selling price. |
@@ -158,7 +160,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 
 | Option | Value | Audited Tag | Rationale / Note |
 | --- | --- | --- | --- |
-| A | 19% profit | `calculation_slip` (`wrong_last_step`, believable: yes) | Wrong last step: added +m×d/100 (40 - 35 + 40×35/100) instead of subtracting. |
+| A | 19% profit | `calculation_slip` (`wrong_last_step`, believable: yes) | Wrong last step: added +(40×35/100) in 40 - 35 + (40×35/100) = 19% profit instead of subtracting. |
 | B | 5% profit | `trap` | Subtracted the discount percentage directly from the markup (40 - 35), ignoring that discount applies to the marked price. |
 | **C** | **9% loss** | **CORRECT** | Net % = 40 - 35 - (40 × 35)/100 = 9% loss. |
 | D | 26% profit | `wrong_formula` | Applied the 35% discount only to the 40% markup (m - m×d/100) instead of to the full marked price (100 + m). |
@@ -309,7 +311,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 | A | 54 | `wrong_formula` | Reported the overall average instead of solving for the missing value. |
 | **B** | **42** | **CORRECT** | Total sum = 5 × 54 = 270. Known sum = 228. Fifth number = 270 - 228 = 42. |
 | C | 57 | `misread` | Computed the average of the four given numbers instead of finding the fifth. |
-| D | 24 | `calculation_slip` (`digit_swap`, believable: yes) | Transposed two digits while subtracting the known sum (42 → 24). |
+| D | 24 | `calculation_slip` (`digit_swap`, believable: yes) | Transposed two digits while subtracting the known sum: swapped digits 4 and 2 in 42 → 24. |
 
 #### MEDIUM — Seed `10789` (60s · sanity 2/3)
 
@@ -331,7 +333,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 | **A** | **46** | **CORRECT** | Error = 84 - 48 = +36. Change in average = 36 ÷ 12 = +3. Correct average = 43 + 3 = 46. |
 | B | 49 | `trap` | Double-counted the correction shift. |
 | C | 79 | `misread` | Added the total score error without dividing by the number of entries. |
-| D | 64 | `calculation_slip` (`digit_swap`, believable: yes) | Transposed two digits while writing the corrected average (46 → 64). |
+| D | 64 | `calculation_slip` (`digit_swap`, believable: yes) | Transposed two digits while writing the corrected average: swapped digits 4 and 6 in 46 → 64. |
 
 **Honest distractor quality notes:**
 
@@ -362,7 +364,7 @@ Generated deterministically from `supabase/functions/_shared/quant/registry.ts` 
 | --- | --- | --- | --- |
 | A | 90 days | `wrong_formula` | Added the combined duration and Priya’s solo duration instead of subtracting rates. |
 | **B** | **24 days** | **CORRECT** | Vikram's rate = 1/18 - 1/72 = 1/24 job/day. Therefore Vikram alone takes 24 days. |
-| C | 42 days | `calculation_slip` (`digit_swap`, believable: yes) | Transposed two digits while solving for the single worker’s duration (24 → 42). |
+| C | 42 days | `calculation_slip` (`digit_swap`, believable: yes) | Transposed two digits while solving for the single worker’s duration: swapped digits 2 and 4 in 24 → 42. |
 | D | 54 days | `wrong_formula` | Subtracted the times directly instead of subtracting daily work rates. |
 
 #### HARD — Seed `11353` (90s · sanity 2/3)

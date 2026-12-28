@@ -64,7 +64,7 @@ export function generateDiscountQuestion(
         correctValue: sp.num,
         validate: (v) => v > 0n && v < BigInt(mp),
         format: formatRupees,
-        rationale: `Place-value shift: subtracted 0.1× of the discount (₹${(discountAmt.num / 10n).toString()} instead of ₹${discountAmt.num.toString()}) from MP.`,
+        termLabel: 'the discount',
       })
 
     const candidates: DistractorCandidate[] = [
@@ -191,8 +191,12 @@ export function generateDiscountQuestion(
     ]
 
     const signFlipSlip = makeWrongLastStepSlip({
+      firstTerm: d1,
+      linearOp: '+',
+      secondTerm: d2,
+      mulA: d1,
+      mulB: d2,
       text: formatPercent(ratAdd(sumD, prodD)),
-      rationale: 'Wrong last step: added +d1×d2/100 instead of subtracting -d1×d2/100.',
       candidateValue: ratAdd(sumD, prodD),
       correctValue: equiv,
       isPercentageOutcome: true,
@@ -286,8 +290,12 @@ export function generateDiscountQuestion(
         }
 
   const signSlip = makeWrongLastStepSlip({
+    firstTerm: m,
+    linearOp: '-',
+    secondTerm: d,
+    mulA: m,
+    mulB: d,
     text: formatPnL(linearPlusCross),
-    rationale: `Wrong last step: added +m×d/100 (${m} - ${d} + ${m}×${d}/100) instead of subtracting.`,
     candidateValue: linearPlusCross,
     correctValue: net,
     isPercentageOutcome: true,
@@ -308,9 +316,9 @@ export function generateDiscountQuestion(
           rationale: `Sign confusion: found ${formatPercent(ratAbs(net))} accurately but flipped ${net.num > 0n ? 'profit to loss' : 'loss to profit'}.`,
         }
       : {
-          mistakeType: 'misread',
+          mistakeType: 'wrong_formula',
           text: formatPnL(rat(-cross.num, cross.den)),
-          rationale: `Reported only the -m×d/100 term (${formatPercent(cross)} loss) after markup and discount offset linearly.`,
+          rationale: `Computed only the interaction term (-m×d/100 = -${formatPercent(cross)}) and omitted (${m} - ${d}).`,
         },
   ]
 

@@ -244,7 +244,7 @@ export function generateSimpleInterestQuestion(
           operand: t1,
           correctValue: correctYears.num,
           format: (v) => formatUnit(v, 'years'),
-          rationale: `Dropped a tens carry while multiplying (${k2} - 1) × ${t1}.`,
+          rationalePrefix: `While computing (${k2} - 1) × ${t1}`,
         })
       : null
 

@@ -72,20 +72,23 @@ export function generateProfitAndLossQuestion(
         format: formatRupees,
         rationalePrefix: 'Transposed two non-zero digits in the profit amount before adding to CP',
       }) ??
-      makeDroppedCarrySlip({
-        factor: p,
-        operand: cp / 100,
-        offset: BigInt(cp),
-        correctValue: sp.num,
-        format: formatRupees,
-        rationale: `Dropped a tens carry while computing ${p} × ${cp / 100} before adding to CP.`,
-      }) ??
+      (p % 10 === 0 && p >= 20
+        ? makeDroppedCarrySlip({
+            factor: p / 10,
+            operand: cp / 100,
+            scale: 10,
+            offset: BigInt(cp),
+            correctValue: sp.num,
+            format: formatRupees,
+            rationalePrefix: 'While computing the profit amount',
+          })
+        : null) ??
       makePlaceValueSlip({
         base: BigInt(cp),
         term: profit.num,
         correctValue: sp.num,
         format: formatRupees,
-        rationale: `Place-value shift: added 0.1× of the profit (₹${(profit.num / 10n).toString()} instead of ₹${profit.num.toString()}) to CP.`,
+        termLabel: 'the profit',
       })
 
     const candidates: DistractorCandidate[] = [

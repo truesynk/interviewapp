@@ -3,14 +3,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { countDecimalPlaces } from '../distractors.ts'
+import { countDecimalPlaces, makeDroppedCarrySlip } from '../distractors.ts'
 import { generateQuantQuestion } from '../registry.ts'
 import {
   MIN_SANITY_PASSING_DISTRACTORS,
   countPassingDistractors,
   evaluateDistractorSanity,
+  extractOptionNumber,
   isBelievableCalculationSlip,
 } from '../sanity.ts'
+import { rat, ratAdd, ratSub } from '../rational.ts'
 import { buildStoredQuestionBundle } from '../sanitize.ts'
 import {
   EASY_WORK_PAIRS,
@@ -324,4 +326,219 @@ describe('Task 3a-fix distractor quality, uniformity, decimal consistency, and s
     }
     expect(checkedHcf).toBeGreaterThan(20)
   })
+
+  it('Task 3a-fix4 Item 1: every distinct rationale template per topic maps to exactly one mistake tag over 2,000 seeds across all difficulties', () => {
+    const normalizeTemplate = (text: string): string =>
+      text
+        .toLowerCase()
+        .replace(/₹[\d,]+(?:\.\d+)?/g, '<amt>')
+        .replace(/\(\d+\s*→\s*\d+\)/g, '(<swap>)')
+        .replace(/swapped digits [1-9] and [1-9] in \d+ → \d+/g, 'swapped digits <d> and <d> in <n> → <n>')
+        .replace(/\(\d+\s*[+-]\s*\d+\s*=\s*\d+\)/g, '(<n> <op> <n> = <n>)')
+        .replace(/\b\d+(?:\.\d+)?(?=%)/g, '<pct>')
+        .replace(/\d+(?:\.\d+)?/g, '<n>')
+        .replace(/\b(aarav|bhavna|kiran|meera|rohan|sana|dev|nisha|priya|vikram|ananya|kabir|neha|arjun|tara)\b/g, '<name>')
+
+    for (const topicSlug of QUANT_TOPIC_SLUGS) {
+      const templateTags = new Map<string, Set<string>>()
+      const examples = new Map<string, string[]>()
+
+      for (const difficulty of DIFFICULTIES) {
+        for (let seed = 1; seed <= 2000; seed++) {
+          const q = generateQuantQuestion(topicSlug, difficulty, seed)
+          for (const d of q.distractors) {
+            const key = normalizeTemplate(d.rationale)
+            if (!templateTags.has(key)) {
+              templateTags.set(key, new Set())
+              examples.set(key, [])
+            }
+            templateTags.get(key)!.add(d.mistakeType)
+            const ex = examples.get(key)!
+            if (ex.length < 4 && !ex.includes(`${d.mistakeType}: ${d.rationale}`)) {
+              ex.push(`${d.mistakeType}: ${d.rationale}`)
+            }
+          }
+        }
+      }
+
+      for (const [template, tags] of templateTags) {
+        expect(
+          tags.size,
+          `${topicSlug} template "${template}" mapped to multiple tags [${[...tags].join(', ')}]: ${(examples.get(template) ?? []).join(' | ')}`,
+        ).toBe(1)
+      }
+    }
+  }, 30_000)
+
+  it('Task 3a-fix4 Item 2: recomputes every calculation_slip option strictly from its rationale inputs and rejects 25 × 36 as dropped_carry', () => {
+    // Multi-digit factor 25 must never be emitted as a single-column dropped_carry slip.
+    expect(
+      makeDroppedCarrySlip({
+        factor: 25,
+        operand: 36,
+        offset: 3600n,
+        correctValue: 4500n,
+        format: (v) => `₹${v.num.toString()}`,
+      }),
+    ).toBeNull()
+
+    // Explicit regression check for profit-and-loss easy seed=8623 (CP ₹3,600, p=25%, SP ₹4,500).
+    const pnl8623 = generateQuantQuestion('profit-and-loss', 'easy', 8623)
+    expect(pnl8623.correctText).toBe('₹4,500')
+    expect(pnl8623.distractors.some((d) => d.text === '₹4,350')).toBe(false)
+    const pnlSlip = pnl8623.distractors.find((d) => d.mistakeType === 'calculation_slip')
+    if (pnlSlip) {
+      expect(pnlSlip.slipKind).toBe('place_value')
+      expect(pnlSlip.text).toBe('₹3,690')
+    }
+
+    const scaleByCol = new Map<string, number>([
+      ['tens', 1],
+      ['hundreds', 10],
+      ['thousands', 100],
+    ])
+    const seenKinds = new Set<string>()
+
+    for (const topicSlug of QUANT_TOPIC_SLUGS) {
+      for (const difficulty of DIFFICULTIES) {
+        for (let seed = 1; seed <= 200; seed++) {
+          const q = generateQuantQuestion(topicSlug, difficulty, seed)
+          for (const d of q.distractors) {
+            if (d.mistakeType !== 'calculation_slip') continue
+            seenKinds.add(d.slipKind ?? 'none')
+
+            if (d.slipKind === 'digit_swap') {
+              const m = d.rationale.match(
+                /swapped digits ([1-9]) and ([1-9]) in (\d+) → (\d+)(?: \((\d+) ([+-]) (\d+) = (\d+)\))?\./,
+              )
+              expect(m, `Bad digit_swap rationale: "${d.rationale}"`).not.toBeNull()
+              const [, d1, d2, fromStr, toStr, offsetStr, opStr, rhsStr, resStr] = m!
+              expect(d1).not.toBe(d2)
+              let validSwap = false
+              for (let i = 0; i < fromStr.length - 1; i++) {
+                if (fromStr[i] === d1 && fromStr[i + 1] === d2) {
+                  const candidate = `${fromStr.slice(0, i)}${d2}${d1}${fromStr.slice(i + 2)}`
+                  if (candidate === toStr) {
+                    validSwap = true
+                    break
+                  }
+                }
+              }
+              expect(validSwap, `Digits ${d1}/${d2} do not transform ${fromStr} → ${toStr}`).toBe(true)
+              const optNum = extractOptionNumber(d.text)
+              if (offsetStr && opStr && rhsStr && resStr) {
+                expect(rhsStr).toBe(toStr)
+                const computed =
+                  opStr === '+'
+                    ? BigInt(offsetStr) + BigInt(rhsStr)
+                    : BigInt(offsetStr) - BigInt(rhsStr)
+                expect(computed).toBe(BigInt(resStr))
+                expect(optNum).toBe(Number(computed))
+              } else {
+                expect(optNum).toBe(Number(toStr))
+              }
+            } else if (d.slipKind === 'dropped_carry') {
+              const m = d.rationale.match(
+                /Dropped carry (\d+) in the (tens|hundreds|thousands) column of (\d+) × (\d+) \((\d+) × (\d+) = (\d+) → (\d+)\), giving (\d+)(?: \((\d+) \+ (\d+) = (\d+)\))?\./,
+              )
+              expect(m, `Bad dropped_carry rationale: "${d.rationale}"`).not.toBeNull()
+              const [
+                ,
+                carryStr,
+                colName,
+                factorStr,
+                scaledOpStr,
+                fCheckStr,
+                onesStr,
+                prodOnesStr,
+                keptStr,
+                droppedScaledStr,
+                offsetStr,
+                rhsStr,
+                resStr,
+              ] = m!
+              const factor = Number(factorStr)
+              const scale = scaleByCol.get(colName)!
+              expect(factor).toBeGreaterThanOrEqual(2)
+              expect(factor).toBeLessThanOrEqual(9)
+              expect(Number(fCheckStr)).toBe(factor)
+              const scaledOp = Number(scaledOpStr)
+              expect(scaledOp % scale).toBe(0)
+              const operand = scaledOp / scale
+              const ones = operand % 10
+              expect(Number(onesStr)).toBe(ones)
+              const prodOnes = factor * ones
+              expect(prodOnes).toBeGreaterThanOrEqual(10)
+              expect(Number(prodOnesStr)).toBe(prodOnes)
+              expect(Number(carryStr)).toBe(Math.floor(prodOnes / 10))
+              expect(Number(keptStr)).toBe(prodOnes % 10)
+              const recomputedDropped =
+                (factor * Math.floor(operand / 10) * 10 + (prodOnes % 10)) * scale
+              expect(recomputedDropped).toBe(Number(droppedScaledStr))
+              const optNum = extractOptionNumber(d.text)
+              if (offsetStr && rhsStr && resStr) {
+                expect(Number(rhsStr)).toBe(recomputedDropped)
+                const total = BigInt(offsetStr) + BigInt(recomputedDropped)
+                expect(total).toBe(BigInt(resStr))
+                expect(optNum).toBe(Number(total))
+              } else {
+                expect(optNum).toBe(recomputedDropped)
+              }
+            } else if (d.slipKind === 'place_value') {
+              const m = d.rationale.match(
+                /Place-value shift \(factor 0\.1× on [^)]+\): used (\d+) instead of (\d+) \((\d+) ([+-]) (\d+) = (\d+)\)\./,
+              )
+              expect(m, `Bad place_value rationale: "${d.rationale}"`).not.toBeNull()
+              const [, shiftedStr, termStr, baseStr, opStr, rhsStr, resStr] = m!
+              const term = BigInt(termStr)
+              expect(term % 10n).toBe(0n)
+              expect(term / 10n).toBe(BigInt(shiftedStr))
+              expect(rhsStr).toBe(shiftedStr)
+              const computed =
+                opStr === '+'
+                  ? BigInt(baseStr) + BigInt(rhsStr)
+                  : BigInt(baseStr) - BigInt(rhsStr)
+              expect(computed).toBe(BigInt(resStr))
+              expect(extractOptionNumber(d.text)).toBe(Number(computed))
+            } else if (d.slipKind === 'wrong_last_step') {
+              const borrowMatch = d.rationale.match(
+                /Wrong last step \(missed borrow\): in (\d+) - (\d+), kept unborrowed tens \(\+10\) giving (\d+)\./,
+              )
+              if (borrowMatch) {
+                const [, minStr, subStr, resStr] = borrowMatch
+                const minuend = BigInt(minStr)
+                const subtrahend = BigInt(subStr)
+                expect(minuend % 10n).toBeLessThan(subtrahend % 10n)
+                const computed = minuend - subtrahend + 10n
+                expect(computed).toBe(BigInt(resStr))
+                expect(extractOptionNumber(d.text)).toBe(Number(computed))
+              } else {
+                const stepMatch = d.rationale.match(
+                  /Wrong last step: added \+\((\d+)×(\d+)\/100\) in (\d+) ([+-]) (\d+) \+ \(\d+×\d+\/100\) = (.+) instead of subtracting\./,
+                )
+                expect(stepMatch, `Bad wrong_last_step rationale: "${d.rationale}"`).not.toBeNull()
+                const [, mulAStr, mulBStr, aStr, opStr, bStr, shownText] = stepMatch!
+                expect(shownText).toBe(d.text)
+                const linear =
+                  opStr === '+'
+                    ? rat(Number(aStr) + Number(bStr))
+                    : ratSub(rat(Number(aStr)), rat(Number(bStr)))
+                const recomputed = ratAdd(linear, rat(Number(mulAStr) * Number(mulBStr), 100))
+                const expectedVal = Number(recomputed.num) / Number(recomputed.den)
+                const optionMag = extractOptionNumber(d.text)!
+                const lower = d.text.toLowerCase()
+                const signedOpt =
+                  lower.includes('decrease') || lower.includes('loss') ? -Math.abs(optionMag) : optionMag
+                expect(signedOpt).toBeCloseTo(expectedVal, 6)
+              }
+            }
+          }
+        }
+      }
+    }
+
+    expect(seenKinds).toEqual(
+      new Set(['digit_swap', 'dropped_carry', 'place_value', 'wrong_last_step']),
+    )
+  }, 30_000)
 })

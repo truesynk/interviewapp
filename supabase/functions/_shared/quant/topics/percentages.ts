@@ -88,20 +88,23 @@ export function generatePercentagesQuestion(
         format: formatRupees,
         rationalePrefix: `Transposed two non-zero digits in the ${p}% increase before adding to the base`,
       }) ??
-      makeDroppedCarrySlip({
-        factor: p,
-        operand: base / 100,
-        offset: BigInt(base),
-        correctValue: correct.num,
-        format: formatRupees,
-        rationale: `Dropped a tens carry while multiplying ${p} × ${base / 100} before adding to the base.`,
-      }) ??
+      (p % 10 === 0 && p >= 20
+        ? makeDroppedCarrySlip({
+            factor: p / 10,
+            operand: base / 100,
+            scale: 10,
+            offset: BigInt(base),
+            correctValue: correct.num,
+            format: formatRupees,
+            rationalePrefix: 'While computing the percentage increase',
+          })
+        : null) ??
       makePlaceValueSlip({
         base: BigInt(base),
         term: delta.num,
         correctValue: correct.num,
         format: formatRupees,
-        rationale: `Place-value shift: added 0.1× of the ${p}% increase (₹${(delta.num / 10n).toString()} instead of ₹${delta.num.toString()}) to the base.`,
+        termLabel: 'the increase',
       })
 
     const candidates: DistractorCandidate[] = [
@@ -260,8 +263,12 @@ export function generatePercentagesQuestion(
 
   const signSlipVal = ratAdd(linearDiff, cross)
   const signSlip = makeWrongLastStepSlip({
+    firstTerm: p1,
+    linearOp: '-',
+    secondTerm: p2,
+    mulA: p1,
+    mulB: p2,
     text: formatPercentChange(signSlipVal),
-    rationale: 'Wrong last step: added +p1×p2/100 instead of subtracting -p1×p2/100.',
     candidateValue: signSlipVal,
     correctValue: netChange,
     isPercentageOutcome: true,

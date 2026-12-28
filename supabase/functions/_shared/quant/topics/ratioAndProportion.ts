@@ -134,7 +134,7 @@ export function generateRatioAndProportionQuestion(
       scale: 10,
       correctValue: BigInt(larger),
       format: formatRupees,
-      rationale: `Dropped a tens carry while multiplying ${a} × ${unit} for the larger share.`,
+      rationalePrefix: 'While computing the larger share',
     })
     const swapSlip = makeDigitSwapSlip({
       sourceValue: BigInt(larger),
